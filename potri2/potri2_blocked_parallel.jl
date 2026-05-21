@@ -21,8 +21,6 @@
 # - This implementation is for uplo = 'L'.
 ################################################################################
 
-const BLAS = LinearAlgebra.BLAS
-
 @inline _bstart(b::Integer, bs::Integer) = (b - 1) * bs + 1
 @inline _bstop(b::Integer, bs::Integer, n::Integer) = min(b * bs, n)
 @inline _brange(b::Integer, bs::Integer, n::Integer) = _bstart(b, bs):_bstop(b, bs, n)
@@ -34,7 +32,7 @@ const BLAS = LinearAlgebra.BLAS
     W::StridedMatrix{T},
     bvec::StridedVector{T},
     rhs::StridedVector{T},
-) where {T<:LinearAlgebra.BlasFloat}
+) where {T<:Number}
     n  = size(X, 1)
     jr = _brange(bdiag, bs_col, n)
     jb = length(jr)
@@ -42,7 +40,7 @@ const BLAS = LinearAlgebra.BLAS
 
     Tinit = view(W, 1:jb, 1:jb)
     if j < n
-        BLAS.gemm!('N', 'N', one(T), view(X, jr, j+1:n), view(X, j+1:n, jr), zero(T), Tinit)
+        mul!(Tinit, view(X, jr, j+1:n), view(X, j+1:n, jr))
     else
         fill!(Tinit, zero(T))
     end
@@ -56,7 +54,7 @@ end
     Tinit::StridedMatrix{T},
     b::StridedVector{T},
     rhs::StridedVector{T},
-) where {T<:LinearAlgebra.BlasFloat}
+) where {T<:Number}
     n = size(R, 1)
     @inbounds for i = 1:n
         b[i] = Tinit[i, n]
@@ -71,7 +69,7 @@ end
         @inbounds x[j] += one(T)
 
         A = view(R, 1:j, 1:j)
-        BLAS.trsv!('U', 'N', 'N', A, x)
+        ldiv!(UpperTriangular(A), x)
 
         @inbounds for i = 1:j
             R[j, i] = conj(x[i])
@@ -81,7 +79,7 @@ end
             A2 = view(R, 1:j-1, j:n)
             v  = view(R, j:n, j-1)
             y  = view(b, 1:j-1)
-            BLAS.gemv!('N', one(T), A2, v, zero(T), y)
+            mul!(y, A2, v)
             @inbounds for i = 1:j-1
                 y[i] += Tinit[i, j-1]
             end
@@ -104,7 +102,7 @@ end
     bs_col::Integer,
     bs_row::Integer,
     W::StridedMatrix{T},
-) where {T<:LinearAlgebra.BlasFloat}
+) where {T<:Number}
     n = size(X, 1)
     @assert brow > bcol
 
@@ -117,49 +115,35 @@ end
     cr = _brange(bcol, bs_col, n)
     cb = length(cr)
 
-    # Workspace B corresponds to the original whole-column solve restricted to
-    # rows cr and columns jr:
-    #
-    #   U(cr,cr) * B = -( X(cr,j+1:n)X(j+1:n,jr) + X(cr,jr)X(jr,jr)
-    #                    + sum_{p=bcol+1}^{brow-1} X(cr,pr) * B_pr )
-    #
-    # The final output block is X(jr,cr) = B'.
     B = view(W, 1:cb, 1:jb)
 
-    # Trailing update contribution: X(cr, j+1:n) * X(j+1:n, jr)
     if j < n
-        BLAS.gemm!('N', 'N', one(T), view(X, cr, j+1:n), view(X, j+1:n, jr), zero(T), B)
+        mul!(B, view(X, cr, j+1:n), view(X, j+1:n, jr))
     else
         fill!(B, zero(T))
     end
 
-    # Local diagonal-block contribution: X(cr, jr) * X(jr, jr)
-    BLAS.gemm!('N', 'N', one(T), view(X, cr, jr), view(X, jr, jr), one(T), B)
+    mul!(B, view(X, cr, jr), view(X, jr, jr), one(T), one(T))
 
-    # Contributions from already-computed blocks to the right in the same output row:
-    # B_pr is stored as X(jr, pr)', so use gemm with transposed second factor.
     for bp = bcol+1:brow-1
         pr = _brange(bp, bs_col, n)
-        BLAS.gemm!('N', 'C', one(T), view(X, cr, pr), view(X, jr, pr), one(T), B)
+        mul!(B, view(X, cr, pr), adjoint(view(X, jr, pr)), one(T), one(T))
     end
 
-    # Now solve U(cr,cr) * B = -B using INNER row panels of height bs_row.
-    # This is just blocked back-substitution inside the current outer block.
     for pend = cb:-bs_row:1
         pstart = max(1, pend - bs_row + 1)
         ploc   = pstart:pend
         pr     = cr[ploc]
         P      = view(B, ploc, :)
 
-        # Coupling from panels to the right inside the same outer block.
         if pend < cb
             qloc = (pend + 1):cb
             qr   = cr[qloc]
-            BLAS.gemm!('N', 'N', one(T), view(X, pr, qr), view(B, qloc, :), one(T), P)
+            mul!(P, view(X, pr, qr), view(B, qloc, :), one(T), one(T))
         end
 
-        # Diagonal panel solve.
-        BLAS.trsm!('L', 'U', 'N', 'N', -one(T), view(X, pr, pr), P)
+        P .*= -one(T)
+        ldiv!(UpperTriangular(view(X, pr, pr)), P)
     end
 
     @views X[jr, cr] .= B'
@@ -171,7 +155,7 @@ function potri2_blocked_parallel!(
     X::StridedMatrix{T};
     bs_col::Int = 64,
     bs_row::Int = bs_col,
-) where {T<:LinearAlgebra.BlasFloat}
+) where {T<:Number}
     n = size(X, 1)
     @assert size(X, 2) == n
     @assert bs_col > 0
