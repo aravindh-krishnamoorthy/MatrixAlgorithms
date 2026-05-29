@@ -14,8 +14,9 @@
 #
 # Notes:
 # - This refactor keeps the blocked algorithm from potri2_blocked_parallel.jl.
-# - Anti-diagonal wavefront scheduling is applied on OUTER square blocks of size
-#   bs_col.
+# - Scheduling is selectable with the schedule keyword.
+#   schedule = :coarse_tiled uses a coarse tiled wavefront by default.
+#   schedule = :anti_diagonal preserves the original outer-block wavefront.
 # - bs_row is used only as an INNER row-panel size inside potri2_bo!, so the
 #   off-diagonal block solve can be performed in smaller row chunks.
 # - This implementation is for uplo = 'L'.
@@ -155,11 +156,14 @@ function potri2_blocked_parallel!(
     X::StridedMatrix{T};
     bs_col::Int = 64,
     bs_row::Int = bs_col,
+    schedule::Symbol = :coarse_tiled,
+    coarse_tile_blocks::Int = 4,
 ) where {T<:Number}
     n = size(X, 1)
     @assert size(X, 2) == n
     @assert bs_col > 0
     @assert bs_row > 0
+    @assert coarse_tile_blocks > 0
 
     if uplo == 'U'
         @inbounds for i = 1:n
@@ -183,25 +187,72 @@ function potri2_blocked_parallel!(
     bwrk = [Vector{T}(undef, bs_col) for _ = 1:nt]
     xwrk = [Vector{T}(undef, bs_col) for _ = 1:nt]
 
-    # Anti-diagonal wavefront on OUTER square blocks of size bs_col.
-    # Wave index is brow + bcol, traversed from bottom-right to top-left.
-    for wave = 2nblk:-1:2
-        clo = max(1, wave - nblk)
-        chi = min(nblk, fld(wave, 2))
+    if schedule == :anti_diagonal
+        # Anti-diagonal wavefront on OUTER square blocks of size bs_col.
+        # Wave index is brow + bcol, traversed from bottom-right to top-left.
+        for wave = 2nblk:-1:2
+            clo = max(1, wave - nblk)
+            chi = min(nblk, fld(wave, 2))
 
-        Threads.@threads for bcol = clo:chi
-            brow = wave - bcol
-            if brow < bcol
-                continue
-            end
+            Threads.@threads for bcol = clo:chi
+                brow = wave - bcol
+                if brow < bcol
+                    continue
+                end
 
-            tid = Threads.threadid()
-            if brow == bcol
-                potri2_bd!(X, brow, bs_col, Wwrk[tid], bwrk[tid], xwrk[tid])
-            else
-                potri2_bo!(X, brow, bcol, bs_col, bs_row, Wwrk[tid])
+                tid = Threads.threadid()
+                if brow == bcol
+                    potri2_bd!(X, brow, bs_col, Wwrk[tid], bwrk[tid], xwrk[tid])
+                else
+                    potri2_bo!(X, brow, bcol, bs_col, bs_row, Wwrk[tid])
+                end
             end
         end
+    elseif schedule == :coarse_tiled
+        # Coarse tiled wavefront over macrotiles of OUTER blocks.
+        # Each macrotile contains up to coarse_tile_blocks x coarse_tile_blocks
+        # bs_col-sized blocks. Macrotiles are scheduled by anti-diagonal wavefront,
+        # while work inside each macrotile is executed row-wise from right to left
+        # to improve cache reuse for X[jr, jr], X[j+1:n, jr], and X[jr, pr].
+        ntile = cld(nblk, coarse_tile_blocks)
+        for twave = 2ntile:-1:2
+            tlo = max(1, twave - ntile)
+            thi = min(ntile, fld(twave, 2))
+
+            Threads.@threads for tcol = tlo:thi
+                trow = twave - tcol
+                if trow < tcol
+                    continue
+                end
+
+                tid = Threads.threadid()
+                brow_lo = (trow - 1) * coarse_tile_blocks + 1
+                brow_hi = min(trow * coarse_tile_blocks, nblk)
+                bcol_lo = (tcol - 1) * coarse_tile_blocks + 1
+                bcol_hi = min(tcol * coarse_tile_blocks, nblk)
+
+                if trow == tcol
+                    # Diagonal macrotile: compute each diagonal block, then the
+                    # already-dependent off-diagonal blocks in the same block row.
+                    for brow = brow_hi:-1:brow_lo
+                        potri2_bd!(X, brow, bs_col, Wwrk[tid], bwrk[tid], xwrk[tid])
+                        for bcol = brow-1:-1:brow_lo
+                            potri2_bo!(X, brow, bcol, bs_col, bs_row, Wwrk[tid])
+                        end
+                    end
+                else
+                    # Strictly off-diagonal macrotile: all bcol blocks are to the
+                    # left of all brow blocks, so brow > bcol throughout the tile.
+                    for brow = brow_hi:-1:brow_lo
+                        for bcol = bcol_hi:-1:bcol_lo
+                            potri2_bo!(X, brow, bcol, bs_col, bs_row, Wwrk[tid])
+                        end
+                    end
+                end
+            end
+        end
+    else
+        throw(ArgumentError("schedule must be :coarse_tiled or :anti_diagonal"))
     end
 
     X .= Hermitian(X, :L)
