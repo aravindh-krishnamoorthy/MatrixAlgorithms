@@ -9,7 +9,7 @@ _Staging area for matrix algebra algorithms in **M**ATLAB, **J**ulia, **F**ortra
   | [trsr](https://github.com/aravindh-krishnamoorthy/MatrixAlgorithms/tree/main/trsr) | J | Efficient square root of matrices |  | Implemented |
   | [matrixfunctions](https://github.com/aravindh-krishnamoorthy/MatrixAlgorithms/tree/main/matrixfunctions) | J | Matrix functions and their Fréchet derivatives |  | Initial |
   | [ordschur](https://github.com/aravindh-krishnamoorthy/MatrixAlgorithms/tree/main/ordschur) | J | Efficient reordering of Schur triangular matrices (inspired by https://github.com/JuliaLang/julia/issues/53239) |  | Implemented |
-  
+  | [cbrt](https://github.com/aravindh-krishnamoorthy/MatrixAlgorithms/tree/main/cbrt) | J | Efficient cube root of real matrices |  | Merged |    
 </div>
 
 ---
