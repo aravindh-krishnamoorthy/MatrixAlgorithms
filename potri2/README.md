@@ -8,6 +8,7 @@
   - [Algorithms](#algorithms)
   - [Computational Complexity](#computational-complexity)
   - [Key Computational Difference](#key-computational-difference)
+  - [Memory Access Complexity](#memory-access-complexity)
 - [Multi-Threaded Implementation](#multi-threaded-implementation)
 - [GPU Implementation](#gpu-implementation)
 - [Communication Complexity](#communication-complexity)
@@ -39,7 +40,24 @@ All three algorithms have the same leading-order arithmetic complexity. For a fi
 
 ### Key Computational Difference
 
-For each off-diagonal panel, `POTRI2` replaces the two triangular matrix multiplications (`TRMM`) of the overlapping conventional implementation with one general matrix multiplication (`GEMM`) of equivalent leading-order arithmetic cost. Combining this product with the existing panel update reduces the number of BLAS calls and can improve performance when `GEMM` achieves higher throughput than `TRMM`.
+`POTRI2` replaces the two triangular matrix multiplications (`TRMM`) of the overlapping conventional implementation with a general matrix multiplication (`GEMM`) of equivalent leading-order arithmetic cost. This product is combined with the existing block update, reducing the number of BLAS calls without increasing the leading-order computational complexity.
+
+### Memory Access Complexity
+
+The following table compares the operations performed on each interior off-diagonal block of columns.
+
+| Operation | Overlapping Conventional | `POTRI2` |
+|---|---:|---:|
+| TRMM | 2 | 0 |
+| TRSM | 1 | 1 |
+| GEMM | 1 | 1 |
+| Intermediate copy | 1 | 0 |
+| Output copy | 1 | 1 |
+| **Logical block writes** | **6** | **3** |
+
+Unlike `TRMM`, which overwrites its input operand, `GEMM` permits independent specification of the output destination. `POTRI2` exploits this property to eliminate an intermediate copy and reuse a fixed region of the lower triangle as working storage.
+
+Consequently, `POTRI2` reduces logical writes per interior off-diagonal block by 50%, eliminating $O(n^2)$ intermediate memory accesses while preserving the leading-order arithmetic complexity and in-place storage requirements.
 
 ## Multi-Threaded Implementation
 
