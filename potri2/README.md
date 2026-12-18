@@ -1,42 +1,35 @@
-# potri2
-An efficient version of LAPACK's `potri` using the algorithm in "Matrix Inversion Using Cholesky Decomposition," by Aravindh Krishnamoorthy and Deepak Menon, [arXiv:1111.4144](https://arxiv.org/abs/1111.4144).
+# Matrix Inversion Using Cholesky Decomposition
 
-**Note:** This function is under active development.
+## Single-Threaded Implementation
 
-## IEEE double precision (real arithmetic)
+The proposed implementation is based on the algorithm presented in [1] and its MATLAB implementation [2].
 
-Linux (x86_64-linux-gnu) on Intel(R) Core(TM) i7-7700 CPU @ 3.60GHz with OpenBLAS
+### Algorithms
 
-Commit: [https://github.com/aravindh-krishnamoorthy/MatrixAlgorithms/tree/336c8c722ca235c188b5c8dae9d80d5b7138b36a/potri2](https://github.com/aravindh-krishnamoorthy/MatrixAlgorithms/tree/80b800b74213671c179fbe2d2d48315159527e2a/potri2)
+Consider a Hermitian positive-definite matrix $A$ with Cholesky factorization $A=R^H R$, where $R$ is upper triangular. We consider three approaches to computing $X=A^{-1}$.
 
-| N | REF/U (ns) | JREF/U (ns) | BLO/U (ns) | REF/L (ns) | JREF/L (ns) | BLO/L (ns)
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 2 | 1.7e+02 | 70 (0.41) | 3.4e+02 (2) | 2.5e+02 | 70 (0.28) | 3.3e+02 (1.3) |
-| 4 | 2.5e+02 | 1.4e+02 (0.54) | 6.6e+02 (2.6) | 2.6e+02 | 1.4e+02 (0.53) | 6.7e+02 (2.5) |
-| 8 | 5.3e+02 | 3.8e+02 (0.72) | 1.5e+03 (2.8) | 5.5e+02 | 4e+02 (0.72) | 1.5e+03 (2.7) |
-| 16 | 2.1e+03 | 1.9e+03 (0.91) | 5.9e+03 (2.7) | 2.2e+03 | 2e+03 (0.91) | 4.7e+03 (2.1) |
-| 32 | 1e+04 | 9.5e+03 (0.92) | 1.5e+04 (1.4) | 1.1e+04 | 9.4e+03 (0.83) | 1.4e+04 (1.3) |
-| 64 | 4.2e+04 | 6.5e+04 (1.6) | 4.9e+04 (1.2) | 4.3e+04 | 5.5e+04 (1.3) | 4.9e+04 (1.1) |
-| 100 | 1.1e+05 | 1.9e+05 (1.7) | 1.6e+05 (1.4) | 1.1e+05 | 1.9e+05 (1.7) | 1.5e+05 (1.4) |
-| 128 | 1.8e+05 | 1.5e+06 (8.1) | 2.8e+05 (1.5) | 1.9e+05 | 5.2e+05 (2.7) | 2.7e+05 (1.4) |
-| 256 | 4.4e+05 | 1.7e+07 (38) | 1.3e+06 (2.9) | 4.6e+05 | 5.4e+06 (12) | 1.2e+06 (2.7) |
-| 500 | 2.2e+06 | 0 (0) | 4.7e+06 (2.1) | 2.2e+06 | 0 (0) | 4.5e+06 (2.1) |
-| 512 | 2e+06 | 0 (0) | 5.5e+06 (2.8) | 2e+06 | 0 (0) | 5.2e+06 (2.6) |
-| 1024 | 1.3e+07 | 0 (0) | 2.4e+07 (1.8) | 1.3e+07 | 0 (0) | 2.7e+07 (2.1) |
+**1. LAPACK `POTRI`**
 
-## IEEE double precision (complex arithmetic)
+LAPACK computes the triangular inverse $V=R^{-1}$ using `TRTRI` and then evaluates $X=VV^H$ using `LAUUM`.
 
-| N | REF/U (ns) | JREF/U (ns) | BLO/U (ns) | REF/L (ns) | JREF/L (ns) | BLO/L (ns)
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 2 | 1.8e+02 | 91 (0.5) | 3.9e+02 (2.1) | 1.9e+02 | 89 (0.46) | 3.8e+02 (2) |
-| 4 | 3.1e+02 | 1.8e+02 (0.58) | 8.4e+02 (2.7) | 3.2e+02 | 1.8e+02 (0.55) | 8e+02 (2.5) |
-| 8 | 1.8e+03 | 6.3e+02 (0.36) | 2.4e+03 (1.4) | 2e+03 | 6.2e+02 (0.3) | 2.4e+03 (1.2) |
-| 16 | 6.8e+03 | 3.3e+03 (0.48) | 6.9e+03 (1) | 5.7e+03 | 3.3e+03 (0.58) | 7.1e+03 (1.2) |
-| 32 | 2.2e+04 | 1.8e+04 (0.8) | 2.4e+04 (1.1) | 1.9e+04 | 1.8e+04 (0.93) | 2.3e+04 (1.2) |
-| 64 | 8.9e+04 | 1.4e+05 (1.6) | 1.1e+05 (1.2) | 7.6e+04 | 1.5e+05 (1.9) | 1e+05 (1.4) |
-| 100 | 1.6e+05 | 4.5e+05 (2.8) | 3.5e+05 (2.2) | 1.5e+05 | 4.6e+05 (3.1) | 3.6e+05 (2.4) |
-| 128 | 2.4e+05 | 2e+06 (8.4) | 5.7e+05 (2.4) | 2.3e+05 | 1.1e+06 (4.7) | 5.9e+05 (2.5) |
-| 256 | 1.1e+06 | 2.1e+07 (19) | 2.6e+06 (2.3) | 1.1e+06 | 1.2e+07 (10) | 2.4e+06 (2.1) |
-| 500 | 5.2e+06 | 0 (0) | 1.1e+07 (2.1) | 5.1e+06 | 0 (0) | 1e+07 (2) |
-| 512 | 5.4e+06 | 0 (0) | 1.1e+07 (2) | 5.3e+06 | 0 (0) | 1.1e+07 (2.1) |
-| 1024 | 3.7e+07 | 0 (0) | 7.1e+07 (1.9) | 3.9e+07 | 0 (0) | 5.8e+07 (1.5) |
+**2. Overlapping Conventional Implementation**
+
+The overlapping implementation interleaves triangular inversion and multiplication by computing each block column of $X$ as soon as the requisite block columns of $V$ become available.
+
+**3. Proposed Implementation (`POTRI2`)**
+
+The proposed algorithm exploits the triangular structure of $R^{-H}$ and the Hermitian symmetry of $X$ to solve $RX=R^{-H}$ by backward substitution, thereby avoiding explicit triangular inversion. The optimized implementation processes entire block columns in place, storing the input and output in the upper and lower triangles of the same matrix, respectively.
+
+### Computational Complexity
+
+All three algorithms have the same leading-order arithmetic complexity. For a fixed block size, they require $\frac{2}{3}n^3+O(n^2)$ floating-point operations in real arithmetic and $\frac{8}{3}n^3+O(n^2)$ in complex arithmetic, where $n$ is the matrix order. These counts exclude the Cholesky factorization.
+
+### Key Computational Difference
+
+For each off-diagonal panel, `POTRI2` replaces the two triangular matrix multiplications (`TRMM`) of the overlapping conventional implementation with one general matrix multiplication (`GEMM`) of equivalent leading-order arithmetic cost. Combining this product with the existing panel update reduces the number of BLAS calls and can improve performance when `GEMM` achieves higher throughput than `TRMM`.
+
+## References
+
+[1] A. Krishnamoorthy and D. Menon, “Matrix inversion using Cholesky decomposition,” 2011. [arXiv:1111.4144](https://arxiv.org/abs/1111.4144).
+
+[2] A. Krishnamoorthy, “Matrix inversion using Cholesky decomposition,” 2013. [MATLAB Central File Exchange](https://www.mathworks.com/matlabcentral/fileexchange/41957-matrix-inversion-using-cholesky-decomposition).
