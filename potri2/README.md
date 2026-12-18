@@ -1,5 +1,16 @@
 # Matrix Inversion Using Cholesky Decomposition
 
+## Table of Contents
+
+- [Single-Threaded Implementation](#single-threaded-implementation)
+  - [Algorithms](#algorithms)
+  - [Computational Complexity](#computational-complexity)
+  - [Key Computational Difference](#key-computational-difference)
+- [Multi-Threaded Implementation](#multi-threaded-implementation)
+- [GPU Implementation](#gpu-implementation)
+- [Communication Complexity](#communication-complexity)
+- [References](#references)
+
 ## Single-Threaded Implementation
 
 The proposed implementation is based on the algorithm presented in [1] and its MATLAB implementation [2].
@@ -27,6 +38,12 @@ All three algorithms have the same leading-order arithmetic complexity. For a fi
 ### Key Computational Difference
 
 For each off-diagonal panel, `POTRI2` replaces the two triangular matrix multiplications (`TRMM`) of the overlapping conventional implementation with one general matrix multiplication (`GEMM`) of equivalent leading-order arithmetic cost. Combining this product with the existing panel update reduces the number of BLAS calls and can improve performance when `GEMM` achieves higher throughput than `TRMM`.
+
+## Multi-Threaded Implementation
+
+## GPU Implementation
+
+## Communication Complexity
 
 ## References
 
