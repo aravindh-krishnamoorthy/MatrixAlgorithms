@@ -1,5 +1,7 @@
 # Matrix Inversion Using Cholesky Decomposition
 
+*Co-authored by OpenAI Codex GPT-6.3 Astra*
+
 ## Table of Contents
 
 - [Single-Threaded Implementation](#single-threaded-implementation)
